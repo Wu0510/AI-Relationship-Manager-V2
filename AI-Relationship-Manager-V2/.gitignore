@@ -1,0 +1,17 @@
+node_modules/
+.env
+.env.*
+!.env.example
+
+# 稽核與日誌一律不得進版控（可能含營業秘密／個資殘留）
+logs/
+*.log
+audit/
+data/customers*
+*.csv
+*.xlsx
+
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

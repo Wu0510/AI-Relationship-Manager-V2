@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI 理財專員 CRM 工作台</title>
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    /* 深色模式採 class 策略：js/components/theme.js 會在 <html> 上掛 .dark */
+    tailwind.config = { darkMode: 'class' };
+  </script>
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+
+  <!-- Supabase JS SDK v2：載入後掛在 window.supabase，由 supabaseService.js 建立 Client -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+  <script>
+    /**
+     * 執行期設定注入點（建議由伺服器渲染，真實金鑰不進版控）。
+     * 未定義時 js/config.js 會退回自身預設值，畫面自動走 Fallback 示範資料
+     * 與規則式 AI，並在 UI 上標示資料來源。
+     */
+    // window.__ENV__ = {
+    //   SUPABASE_URL: 'https://xxxx.supabase.co',
+    //   SUPABASE_ANON_KEY: '...',
+    //   OPERATOR_ID: 'ADV-01',
+    //   MODE: 'direct',            // 正式環境請改 'bff'
+    //   GEMINI_API_KEY: '...',     // MODE='direct' 時才需要
+    //   STALE_DAYS: 45,            // 久未聯繫提醒門檻
+    //   DEMO_TODAY: '',            // 凍結「今天」，僅供截圖/錄影
+    // };
+  </script>
+
+  <style>
+    /*
+     * app-shell 平常隱藏、登入後才顯示，且顯示時必須是 flex（側欄＋主內容）。
+     * 同時掛 hidden 與 flex 會變成依賴 Tailwind 產生 class 的先後順序決勝，
+     * 因此在這裡明確宣告，避免日後版本調整順序就整版錯位。
+     */
+    #app-shell:not(.hidden) { display: flex; }
+  </style>
+
+  <!-- 首次繪製前先套用主題，避免深色模式使用者看到白色閃光 -->
+  <script>
+    try {
+      const saved = JSON.parse(localStorage.getItem('arm_v2_prefs') || 'null');
+      const theme = saved?.theme ?? 'system';
+      const dark = theme === 'dark'
+        || (theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      document.documentElement.classList.toggle('dark', dark);
+      document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+    } catch (e) { /* 無痕模式讀不到偏好設定，就用預設淺色 */ }
+  </script>
+</head>
+
+<body class="min-h-screen bg-slate-100 font-sans text-slate-800 dark:bg-slate-950 dark:text-slate-200">
+
+  <!-- 登入閘門：未登入時 main.js 只渲染這裡，不載入任何客戶資料 -->
+  <div id="auth-gate" class="hidden"></div>
+
+  <!-- 工作台 -->
+  <div id="app-shell" class="hidden min-h-screen">
+
+    <!--
+      左側導覽列：sticky 讓長頁面（儀表板）滾動時導覽仍可見。
+      <768px 只留圖示（nav 標籤由 .nav-label 控制），與行動裝置的橫向空間妥協。
+    -->
+    <aside class="sticky top-0 flex h-screen w-16 shrink-0 flex-col justify-between
+                  bg-slate-900 p-2 text-white md:w-64 md:p-4">
+      <div>
+        <div class="mb-6 flex items-center gap-3 border-b border-slate-800 px-1 py-4 md:px-2">
+          <div class="shrink-0 rounded-lg bg-indigo-600 p-2 text-white">
+            <i class="fa-solid fa-brain" aria-hidden="true"></i>
+          </div>
+          <span class="hidden text-lg font-bold md:inline">理專助理 AI</span>
+        </div>
+        <!-- 由 main.js renderSidebar() 填入（.nav-btn[data-target][data-view]） -->
+        <nav class="space-y-1" id="sidebar-nav" aria-label="主導覽"></nav>
+      </div>
+      <div class="hidden border-t border-slate-800 pt-4 text-xs leading-relaxed text-slate-500 md:block">
+        作品集原型・資料為虛構情境<br />連線 Supabase / Gemini
+      </div>
+    </aside>
+
+    <!-- 主內容區 -->
+    <main class="min-w-0 flex-1 p-4 md:p-6 lg:p-8">
+      <header class="mb-8 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 class="text-2xl font-bold text-slate-900 dark:text-slate-100" id="page-title">首頁 Dashboard</h1>
+          <p class="mt-0.5 text-sm text-slate-500 dark:text-slate-400">
+            <span id="topbar-greeting"></span>
+            <span class="mx-1.5 text-slate-300 dark:text-slate-600">·</span>
+            <span id="page-date"></span>
+          </p>
+        </div>
+
+        <div class="flex items-center gap-1.5">
+          <button type="button" data-action="toggle-theme" aria-label="切換深色模式"
+                  class="inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 transition
+                         hover:bg-slate-200 dark:text-slate-400 dark:hover:bg-slate-800">
+            <i id="theme-icon" class="fa-solid fa-moon" aria-hidden="true"></i>
+          </button>
+
+          <div class="relative" id="bell-wrap">
+            <button type="button" data-action="toggle-bell" aria-label="近期提醒"
+                    class="inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 transition
+                           hover:bg-slate-200 dark:text-slate-400 dark:hover:bg-slate-800">
+              <i class="fa-regular fa-bell" aria-hidden="true"></i>
+              <span id="bell-count"
+                    class="absolute -right-0.5 -top-0.5 hidden min-w-[18px] rounded-full bg-rose-500 px-1
+                           text-[10px] font-bold leading-[18px] text-white"></span>
+            </button>
+            <div id="bell-dropdown"
+                 class="absolute right-0 top-11 z-40 hidden w-72 overflow-hidden rounded-xl border border-slate-200
+                        bg-white shadow-xl dark:border-slate-800 dark:bg-slate-900"></div>
+          </div>
+
+          <div id="topbar-avatar" class="ml-1"></div>
+
+          <button type="button" data-action="logout" aria-label="登出"
+                  class="inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 transition
+                         hover:bg-slate-200 dark:text-slate-400 dark:hover:bg-slate-800">
+            <i class="fa-solid fa-arrow-right-from-bracket" aria-hidden="true"></i>
+          </button>
+        </div>
+      </header>
+
+      <!-- 各分頁容器：內容由 main.js 依 view 掛載 -->
+      <section id="page-dashboard" class="page-content"></section>
+
+      <section id="page-customers" class="page-content hidden">
+        <div class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+          <div class="mb-5 flex items-center justify-between gap-3">
+            <div>
+              <h2 class="text-lg font-bold text-slate-900 dark:text-slate-100">客戶列表</h2>
+              <p class="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                電話預設遮蔽，點「顯示」才揭露並寫入稽核軌跡
+              </p>
+            </div>
+            <button type="button" data-action="add-customer"
+                    class="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700">
+              + 新增客戶
+            </button>
+          </div>
+          <div class="space-y-4" id="customer-list-container">
+            <!-- 搜尋列 / 篩選 / 客戶卡片由 main.js 渲染 -->
+          </div>
+        </div>
+      </section>
+
+      <!-- 客戶詳情：獨立容器，避免覆寫客戶清單的 DOM（清單狀態才能保留） -->
+      <section id="page-customer-detail" class="page-content hidden"></section>
+
+      <section id="page-calendar" class="page-content hidden"></section>
+      <section id="page-ai-assistant" class="page-content hidden"></section>
+      <section id="page-reminders" class="page-content hidden"></section>
+      <section id="page-settings" class="page-content hidden"></section>
+    </main>
+  </div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,22 @@
+{
+  "name": "ai-wealth-crm",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "AI 理財專員 CRM — 符合金融業個資/資安規範的去識別化 LLM 介接架構",
+  "engines": {
+    "node": ">=18.17.0"
+  },
+  "scripts": {
+    "start": "node scripts/demo-pipeline.js",
+    "dev": "npx --yes serve . -l 5173",
+    "test": "node --test \"tests/*.test.js\"",
+    "test:security": "node --test tests/anonymizer.test.js"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.45.0"
+  },
+  "devDependencies": {
+    "jsdom": "^30.0.1"
+  }
+}
